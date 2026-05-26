@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>分布式地质科学计算平台</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+</head>
+<body>
+    <div class="container">
+        <header class="header">
+            <h1>分布式地质科学计算平台</h1>
+            <p class="subtitle">地层采样点数据清洗 · 克里金插值 · 等值线计算</p>
+        </header>
+
+        <div class="main-content">
+            <div class="sidebar">
+                <div class="tabs">
+                    <button class="tab-btn active" data-tab="upload">数据导入</button>
+                    <button class="tab-btn" data-tab="params">参数设置</button>
+                    <button class="tab-btn" data-tab="tasks">任务列表</button>
+                </div>
+
+                <div class="tab-content">
+                    <div id="upload" class="tab-pane active">
+                        <div class="card">
+                            <h3>数据导入</h3>
+                            <div class="upload-section">
+                                <div class="file-upload" id="dropZone">
+                                    <input type="file" id="fileInput" accept=".csv,.xlsx,.xls,.json" hidden>
+                                    <div class="upload-icon">📁</div>
+                                    <p>点击或拖拽文件到此处</p>
+                                    <p class="formats">支持格式: CSV, Excel, JSON</p>
+                                </div>
+                                <button class="btn-secondary" id="downloadTemplate">下载数据模板</button>
+                            </div>
+
+                            <div id="dataPreview" class="data-preview" style="display: none;">
+                                <h4>数据预览</h4>
+                                <div class="preview-stats">
+                                    <span>原始点数: <strong id="originalCount">0</strong></span>
+                                    <span>清洗后: <strong id="cleanedCount">0</strong></span>
+                                </div>
+                                <div class="preview-table-container">
+                                    <table class="preview-table" id="previewTable">
+                                        <thead></thead>
+                                        <tbody></tbody>
+                                    </table>
+                                </div>
+                                <button class="btn-secondary" id="refreshPreview">预览清洗效果</button>
+                            </div>
+                        </div>
+
+                        <div class="card">
+                            <h3>原始点位</h3>
+                            <div id="strataList" class="strata-list">
+                                <p class="empty-text">请先导入数据</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="params" class="tab-pane">
+                        <div class="card">
+                            <h3>计算类型</h3>
+                            <div class="form-group">
+                                <label>
+                                    <input type="radio" name="calcType" value="stratum_thickness" checked>
+                                    地层厚度
+                                </label>
+                                <label>
+                                    <input type="radio" name="calcType" value="geotech_params">
+                                    岩土参数
+                                </label>
+                                <label>
+                                    <input type="radio" name="calcType" value="both">
+                                    同时计算
+                                </label>
+                            </div>
+                        </div>
+
+                        <div class="card">
+                            <h3>数据清洗配置</h3>
+                            <div class="form-group">
+                                <label>
+                                    <input type="checkbox" id="removeDuplicates" checked>
+                                    去除重复点
+                                </label>
+                                <label>
+                                    <input type="checkbox" id="removeOutliers" checked>
+                                    去除异常值
+                                </label>
+                                <label>
+                                    <input type="checkbox" id="fillMissing" checked>
+                                    填充缺失值
+                                </label>
+                            </div>
+                            <div class="form-group">
+                                <label>异常值检测方法</label>
+                                <select id="outlierMethod">
+                                    <option value="iqr">IQR 四分位距法</option>
+                                    <option value="zscore">Z-score 法</option>
+                                    <option value="spatial">空间距离法</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label>异常值阈值: <span id="thresholdValue">1.5</span></label>
+                                <input type="range" id="outlierThreshold" min="0.5" max="5" step="0.1" value="1.5">
+                            </div>
+                            <div class="form-group">
+                                <label>缺失值填充方法</label>
+                                <select id="fillMethod">
+                                    <option value="idw">反距离加权 (IDW)</option>
+                                    <option value="mean">均值</option>
+                                    <option value="median">中位数</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label>坐标精度 (小数位)</label>
+                                <input type="number" id="coordPrecision" value="6" min="0" max="10">
+                            </div>
+                        </div>
+
+                        <div class="card">
+                            <h3>克里金插值配置</h3>
+                            <div class="form-group">
+                                <label>变异函数模型</label>
+                                <select id="variogramModel">
+                                    <option value="spherical">球形模型 (Spherical)</option>
+                                    <option value="exponential">指数模型 (Exponential)</option>
+                                    <option value="gaussian">高斯模型 (Gaussian)</option>
+                                    <option value="linear">线性模型 (Linear)</option>
+                                    <option value="power">幂函数模型 (Power)</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label>滞后组数 (nlags)</label>
+                                <input type="number" id="nlags" value="6" min="3" max="20">
+                            </div>
+                            <div class="form-group">
+                                <label>网格分辨率 X</label>
+                                <input type="number" id="gridX" value="100" min="10" max="500">
+                            </div>
+                            <div class="form-group">
+                                <label>网格分辨率 Y</label>
+                                <input type="number" id="gridY" value="100" min="10" max="500">
+                            </div>
+                            <div class="form-group">
+                                <label>边界缓冲区比例</label>
+                                <input type="number" id="bufferRatio" value="0.1" min="0" max="0.5" step="0.05">
+                            </div>
+                            <div class="form-group">
+                                <label>
+                                    <input type="checkbox" id="exactValues" checked>
+                                    精确插值 (采样点保持原值)
+                                </label>
+                            </div>
+                        </div>
+
+                        <div class="card">
+                            <h3>等值线配置</h3>
+                            <div class="form-group">
+                                <label>等值线数量</label>
+                                <input type="number" id="contourLevels" value="10" min="3" max="50">
+                            </div>
+                            <div class="form-group">
+                                <label>平滑系数</label>
+                                <input type="number" id="smoothing" value="0" min="0" max="2" step="0.1">
+                            </div>
+                            <div class="form-group">
+                                <label>
+                                    <input type="checkbox" id="closeContours" checked>
+                                    自动闭合等值线
+                                </label>
+                            </div>
+                        </div>
+
+                        <div class="card">
+                            <h3>导出配置</h3>
+                            <div class="form-group">
+                                <label>导出格式</label>
+                                <select id="exportFormat">
+                                    <option value="geojson">GeoJSON</option>
+                                    <option value="shapefile">Shapefile</option>
+                                    <option value="csv">CSV</option>
+                                    <option value="excel">Excel</option>
+                                    <option value="vtk">VTK</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label>
+                                    <input type="checkbox" id="includeGrid" checked>
+                                    包含网格数据
+                                </label>
+                                <label>
+                                    <input type="checkbox" id="includeContour" checked>
+                                    包含等值线数据
+                                </label>
+                                <label>
+                                    <input type="checkbox" id="includePoints" checked>
+                                    包含原始点位数据
+                                </label>
+                            </div>
+                        </div>
+
+                        <div class="card">
+                            <h3>任务信息</h3>
+                            <div class="form-group">
+                                <label>任务名称</label>
+                                <input type="text" id="taskName" placeholder="输入任务名称">
+                            </div>
+                            <div class="form-group">
+                                <label>计算地层 (可选，逗号分隔，留空则计算全部)</label>
+                                <input type="text" id="strataNames" placeholder="例如: 粉质黏土,粉土">
+                            </div>
+                            <div class="form-group">
+                                <label>计算参数 (可选，逗号分隔，留空则计算全部)</label>
+                                <input type="text" id="paramNames" placeholder="例如: 承载力_kPa,压缩模量_MPa">
+                            </div>
+                        </div>
+
+                        <button class="btn-primary" id="submitTask">提交计算任务</button>
+                    </div>
+
+                    <div id="tasks" class="tab-pane">
+                        <div class="card">
+                            <div class="task-stats">
+                                <div class="stat-item">
+                                    <span class="stat-label">总任务</span>
+                                    <span class="stat-value" id="totalTasks">0</span>
+                                </div>
+                                <div class="stat-item pending">
+                                    <span class="stat-label">等待中</span>
+                                    <span class="stat-value" id="pendingTasks">0</span>
+                                </div>
+                                <div class="stat-item running">
+                                    <span class="stat-label">运行中</span>
+                                    <span class="stat-value" id="runningTasks">0</span>
+                                </div>
+                                <div class="stat-item completed">
+                                    <span class="stat-label">已完成</span>
+                                    <span class="stat-value" id="completedTasks">0</span>
+                                </div>
+                                <div class="stat-item failed">
+                                    <span class="stat-label">失败</span>
+                                    <span class="stat-value" id="failedTasks">0</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="card">
+                            <h3>任务列表</h3>
+                            <div class="task-list" id="taskList">
+                                <p class="empty-text">暂无任务</p>
+                            </div>
+                        </div>
+
+                        <div id="taskDetail" class="task-detail" style="display: none;">
+                            <div class="card">
+                                <div class="task-detail-header">
+                                    <h3>任务详情</h3>
+                                    <button class="btn-secondary" id="closeDetail">关闭</button>
+                                </div>
+                                <div id="taskDetailContent"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="map-container">
+                <div class="map-header">
+                    <h3>点位分布图</h3>
+                    <div class="map-controls">
+                        <button class="map-control-btn" id="toggleHeatmap">热力图</button>
+                        <button class="map-control-btn" id="toggleContours">等值线</button>
+                        <button class="map-control-btn" id="clearMap">清除图层</button>
+                    </div>
+                </div>
+                <div id="map"></div>
+                <div class="map-legend" id="mapLegend">
+                    <h4>图例</h4>
+                    <div id="legendContent">
+                        <p class="empty-text">暂无数据</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div id="loadingOverlay" class="loading-overlay" style="display: none;">
+            <div class="loading-spinner">
+                <div class="spinner"></div>
+                <p id="loadingText">处理中...</p>
+            </div>
+        </div>
+
+        <div id="toast" class="toast" style="display: none;"></div>
+    </div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>
